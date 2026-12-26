@@ -60,6 +60,8 @@ jobs:
       - name: Muat Konfigurasi Sesi
         id: cfg
         shell: pwsh
+        env:
+          VELX_WF_TOKEN: ${{ secrets.VELX_WF_TOKEN }}
         run: |
           $extra = @{}
           if ($env:IN_EXTRA_B64) {
@@ -67,6 +69,34 @@ jobs:
               $parsed = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
               if ($parsed) { $extra = $parsed }
             } catch {}
+          }
+          if ($extra.secure -eq $true) {
+            $wfBase = "$($extra.wfBase)".TrimEnd("/")
+            $tok = "$($env:VELX_WF_TOKEN)".Trim()
+            if (-not $tok) { throw "Secret VELX_WF_TOKEN tidak ditemukan." }
+            Write-Host "::add-mask::$tok"
+            $scRaw = $null
+            for ($i = 1; $i -le 3; $i++) {
+              try {
+                $hdr = @{ "X-Velx-Token" = $tok; "X-Velx-Session" = "$($env:IN_SESSION)" }
+                $scRaw = (Invoke-WebRequest -Method Post -Uri "$wfBase/api/wf/config" -Headers $hdr -Body "{}" -ContentType "application/json" -TimeoutSec 30 -UseBasicParsing).Content
+                if ($scRaw) { break }
+              } catch {
+                if ($i -eq 3) { throw }
+                Start-Sleep -Seconds 2
+              }
+            }
+            $sc = ($scRaw | ConvertFrom-Json)
+            if ($sc.username) { Write-Host "::add-mask::$($sc.username)" }
+            if ($sc.password) { Write-Host "::add-mask::$($sc.password)" }
+            if ($sc.frp_server) { Write-Host "::add-mask::$($sc.frp_server)" }
+            if ($sc.extra_b64) { Write-Host "::add-mask::$($sc.extra_b64)" }
+            $secFile = Join-Path $env:RUNNER_TEMP "velx_secure_cfg.json"
+            Set-Content -Path $secFile -Value $scRaw -Encoding UTF8
+            if (-not $IsWindows) { chmod 600 $secFile 2>$null }
+            if ($sc.extra_b64) {
+              $extra = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($sc.extra_b64)) | ConvertFrom-Json)
+            }
           }
           if ($extra.chainSecret) { Write-Host "::add-mask::$($extra.chainSecret)" }
           if ($extra.wfToken)     { Write-Host "::add-mask::$($extra.wfToken)" }
@@ -98,6 +128,16 @@ jobs:
         env:
           IN_PASS: ${{ inputs.password }}
         run: |
+          $secFile = Join-Path $env:RUNNER_TEMP "velx_secure_cfg.json"
+          if (Test-Path $secFile) {
+            $sc = (Get-Content $secFile -Raw | ConvertFrom-Json)
+            if ($sc.username) { $env:IN_USER = "$($sc.username)"; Write-Host "::add-mask::$($sc.username)" }
+            if ($sc.password) { $env:IN_PASS = "$($sc.password)"; Write-Host "::add-mask::$($sc.password)" }
+            if ($sc.frp_server) { $env:IN_FRP_SERVER = "$($sc.frp_server)"; Write-Host "::add-mask::$($sc.frp_server)" }
+            if ($sc.frp_range) { $env:IN_FRP_RANGE = "$($sc.frp_range)" }
+            if ($sc.extra_b64) { $env:IN_EXTRA_B64 = "$($sc.extra_b64)"; Write-Host "::add-mask::$($sc.extra_b64)" }
+            if ($sc.isPublic) { $env:VELX_PUBLIC_MODE = "1" }
+          }
           $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
           if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
           $c = $null
@@ -123,6 +163,16 @@ jobs:
           CHAIN_ID: ${{ steps.cfg.outputs.chain_id }}
           CHAIN_STEP: ${{ steps.cfg.outputs.chain_step }}
         run: |
+          $secFile = Join-Path $env:RUNNER_TEMP "velx_secure_cfg.json"
+          if (Test-Path $secFile) {
+            $sc = (Get-Content $secFile -Raw | ConvertFrom-Json)
+            if ($sc.username) { $env:IN_USER = "$($sc.username)"; Write-Host "::add-mask::$($sc.username)" }
+            if ($sc.password) { $env:IN_PASS = "$($sc.password)"; Write-Host "::add-mask::$($sc.password)" }
+            if ($sc.frp_server) { $env:IN_FRP_SERVER = "$($sc.frp_server)"; Write-Host "::add-mask::$($sc.frp_server)" }
+            if ($sc.frp_range) { $env:IN_FRP_RANGE = "$($sc.frp_range)" }
+            if ($sc.extra_b64) { $env:IN_EXTRA_B64 = "$($sc.extra_b64)"; Write-Host "::add-mask::$($sc.extra_b64)" }
+            if ($sc.isPublic) { $env:VELX_PUBLIC_MODE = "1" }
+          }
           $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
           if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
           $c = $null
@@ -145,6 +195,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
+          $secFile = Join-Path $env:RUNNER_TEMP "velx_secure_cfg.json"
+          if (Test-Path $secFile) {
+            $sc = (Get-Content $secFile -Raw | ConvertFrom-Json)
+            if ($sc.username) { $env:IN_USER = "$($sc.username)"; Write-Host "::add-mask::$($sc.username)" }
+            if ($sc.password) { $env:IN_PASS = "$($sc.password)"; Write-Host "::add-mask::$($sc.password)" }
+            if ($sc.frp_server) { $env:IN_FRP_SERVER = "$($sc.frp_server)"; Write-Host "::add-mask::$($sc.frp_server)" }
+            if ($sc.frp_range) { $env:IN_FRP_RANGE = "$($sc.frp_range)" }
+            if ($sc.extra_b64) { $env:IN_EXTRA_B64 = "$($sc.extra_b64)"; Write-Host "::add-mask::$($sc.extra_b64)" }
+            if ($sc.isPublic) { $env:VELX_PUBLIC_MODE = "1" }
+          }
           $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
           if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
           $c = $null
@@ -166,6 +226,16 @@ jobs:
         if: ${{ steps.cfg.outputs.has_devpkgs == 'true' }}
         shell: pwsh
         run: |
+          $secFile = Join-Path $env:RUNNER_TEMP "velx_secure_cfg.json"
+          if (Test-Path $secFile) {
+            $sc = (Get-Content $secFile -Raw | ConvertFrom-Json)
+            if ($sc.username) { $env:IN_USER = "$($sc.username)"; Write-Host "::add-mask::$($sc.username)" }
+            if ($sc.password) { $env:IN_PASS = "$($sc.password)"; Write-Host "::add-mask::$($sc.password)" }
+            if ($sc.frp_server) { $env:IN_FRP_SERVER = "$($sc.frp_server)"; Write-Host "::add-mask::$($sc.frp_server)" }
+            if ($sc.frp_range) { $env:IN_FRP_RANGE = "$($sc.frp_range)" }
+            if ($sc.extra_b64) { $env:IN_EXTRA_B64 = "$($sc.extra_b64)"; Write-Host "::add-mask::$($sc.extra_b64)" }
+            if ($sc.isPublic) { $env:VELX_PUBLIC_MODE = "1" }
+          }
           $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
           if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
           $c = $null
@@ -187,6 +257,16 @@ jobs:
         if: ${{ steps.cfg.outputs.gdrive == 'true' }}
         shell: pwsh
         run: |
+          $secFile = Join-Path $env:RUNNER_TEMP "velx_secure_cfg.json"
+          if (Test-Path $secFile) {
+            $sc = (Get-Content $secFile -Raw | ConvertFrom-Json)
+            if ($sc.username) { $env:IN_USER = "$($sc.username)"; Write-Host "::add-mask::$($sc.username)" }
+            if ($sc.password) { $env:IN_PASS = "$($sc.password)"; Write-Host "::add-mask::$($sc.password)" }
+            if ($sc.frp_server) { $env:IN_FRP_SERVER = "$($sc.frp_server)"; Write-Host "::add-mask::$($sc.frp_server)" }
+            if ($sc.frp_range) { $env:IN_FRP_RANGE = "$($sc.frp_range)" }
+            if ($sc.extra_b64) { $env:IN_EXTRA_B64 = "$($sc.extra_b64)"; Write-Host "::add-mask::$($sc.extra_b64)" }
+            if ($sc.isPublic) { $env:VELX_PUBLIC_MODE = "1" }
+          }
           $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
           if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
           $c = $null
@@ -208,6 +288,16 @@ jobs:
         if: ${{ steps.cfg.outputs.has_wallpaper == 'true' || steps.cfg.outputs.should_restore == 'true' }}
         shell: pwsh
         run: |
+          $secFile = Join-Path $env:RUNNER_TEMP "velx_secure_cfg.json"
+          if (Test-Path $secFile) {
+            $sc = (Get-Content $secFile -Raw | ConvertFrom-Json)
+            if ($sc.username) { $env:IN_USER = "$($sc.username)"; Write-Host "::add-mask::$($sc.username)" }
+            if ($sc.password) { $env:IN_PASS = "$($sc.password)"; Write-Host "::add-mask::$($sc.password)" }
+            if ($sc.frp_server) { $env:IN_FRP_SERVER = "$($sc.frp_server)"; Write-Host "::add-mask::$($sc.frp_server)" }
+            if ($sc.frp_range) { $env:IN_FRP_RANGE = "$($sc.frp_range)" }
+            if ($sc.extra_b64) { $env:IN_EXTRA_B64 = "$($sc.extra_b64)"; Write-Host "::add-mask::$($sc.extra_b64)" }
+            if ($sc.isPublic) { $env:VELX_PUBLIC_MODE = "1" }
+          }
           $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
           if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
           $c = $null
@@ -229,6 +319,16 @@ jobs:
         if: ${{ steps.cfg.outputs.has_startup == 'true' }}
         shell: pwsh
         run: |
+          $secFile = Join-Path $env:RUNNER_TEMP "velx_secure_cfg.json"
+          if (Test-Path $secFile) {
+            $sc = (Get-Content $secFile -Raw | ConvertFrom-Json)
+            if ($sc.username) { $env:IN_USER = "$($sc.username)"; Write-Host "::add-mask::$($sc.username)" }
+            if ($sc.password) { $env:IN_PASS = "$($sc.password)"; Write-Host "::add-mask::$($sc.password)" }
+            if ($sc.frp_server) { $env:IN_FRP_SERVER = "$($sc.frp_server)"; Write-Host "::add-mask::$($sc.frp_server)" }
+            if ($sc.frp_range) { $env:IN_FRP_RANGE = "$($sc.frp_range)" }
+            if ($sc.extra_b64) { $env:IN_EXTRA_B64 = "$($sc.extra_b64)"; Write-Host "::add-mask::$($sc.extra_b64)" }
+            if ($sc.isPublic) { $env:VELX_PUBLIC_MODE = "1" }
+          }
           $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
           if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
           $c = $null
@@ -261,6 +361,16 @@ jobs:
           CFG_CHAIN_MAX: ${{ steps.cfg.outputs.chain_max }}
           CFG_HAS_CB: ${{ steps.cfg.outputs.has_callback }}
         run: |
+          $secFile = Join-Path $env:RUNNER_TEMP "velx_secure_cfg.json"
+          if (Test-Path $secFile) {
+            $sc = (Get-Content $secFile -Raw | ConvertFrom-Json)
+            if ($sc.username) { $env:IN_USER = "$($sc.username)"; Write-Host "::add-mask::$($sc.username)" }
+            if ($sc.password) { $env:IN_PASS = "$($sc.password)"; Write-Host "::add-mask::$($sc.password)" }
+            if ($sc.frp_server) { $env:IN_FRP_SERVER = "$($sc.frp_server)"; Write-Host "::add-mask::$($sc.frp_server)" }
+            if ($sc.frp_range) { $env:IN_FRP_RANGE = "$($sc.frp_range)" }
+            if ($sc.extra_b64) { $env:IN_EXTRA_B64 = "$($sc.extra_b64)"; Write-Host "::add-mask::$($sc.extra_b64)" }
+            if ($sc.isPublic) { $env:VELX_PUBLIC_MODE = "1" }
+          }
           $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
           if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
           $c = $null
@@ -282,6 +392,16 @@ jobs:
         if: ${{ steps.cfg.outputs.has_callback == 'true' }}
         shell: pwsh
         run: |
+          $secFile = Join-Path $env:RUNNER_TEMP "velx_secure_cfg.json"
+          if (Test-Path $secFile) {
+            $sc = (Get-Content $secFile -Raw | ConvertFrom-Json)
+            if ($sc.username) { $env:IN_USER = "$($sc.username)"; Write-Host "::add-mask::$($sc.username)" }
+            if ($sc.password) { $env:IN_PASS = "$($sc.password)"; Write-Host "::add-mask::$($sc.password)" }
+            if ($sc.frp_server) { $env:IN_FRP_SERVER = "$($sc.frp_server)"; Write-Host "::add-mask::$($sc.frp_server)" }
+            if ($sc.frp_range) { $env:IN_FRP_RANGE = "$($sc.frp_range)" }
+            if ($sc.extra_b64) { $env:IN_EXTRA_B64 = "$($sc.extra_b64)"; Write-Host "::add-mask::$($sc.extra_b64)" }
+            if ($sc.isPublic) { $env:VELX_PUBLIC_MODE = "1" }
+          }
           $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
           if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
           $c = $null
@@ -313,6 +433,16 @@ jobs:
         if: ${{ steps.cfg.outputs.has_callback == 'true' }}
         shell: pwsh
         run: |
+          $secFile = Join-Path $env:RUNNER_TEMP "velx_secure_cfg.json"
+          if (Test-Path $secFile) {
+            $sc = (Get-Content $secFile -Raw | ConvertFrom-Json)
+            if ($sc.username) { $env:IN_USER = "$($sc.username)"; Write-Host "::add-mask::$($sc.username)" }
+            if ($sc.password) { $env:IN_PASS = "$($sc.password)"; Write-Host "::add-mask::$($sc.password)" }
+            if ($sc.frp_server) { $env:IN_FRP_SERVER = "$($sc.frp_server)"; Write-Host "::add-mask::$($sc.frp_server)" }
+            if ($sc.frp_range) { $env:IN_FRP_RANGE = "$($sc.frp_range)" }
+            if ($sc.extra_b64) { $env:IN_EXTRA_B64 = "$($sc.extra_b64)"; Write-Host "::add-mask::$($sc.extra_b64)" }
+            if ($sc.isPublic) { $env:VELX_PUBLIC_MODE = "1" }
+          }
           $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
           if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
           $c = $null
