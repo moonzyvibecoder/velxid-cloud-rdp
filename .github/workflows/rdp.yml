@@ -1,0 +1,330 @@
+name: VELXID Cloud RDP
+
+on:
+  workflow_dispatch:
+    inputs:
+      session_id:
+        description: Session ID
+        required: true
+      os_type:
+        description: OS Type
+        required: true
+        default: win2022
+      preset:
+        description: Preset
+        required: true
+        default: standard
+      tunnel:
+        description: Tunnel type
+        required: true
+        default: frp
+      username:
+        description: RDP Username
+        required: true
+      password:
+        description: RDP Password
+        required: true
+      minutes:
+        description: Duration in minutes
+        required: true
+        default: '330'
+      frp_server:
+        description: FRP server host:port
+        required: false
+        default: ''
+      frp_range:
+        description: FRP port range
+        required: false
+        default: '20000-21000'
+      extra_b64:
+        description: Base64 session payload
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  provision-rdp:
+    runs-on: ${{ inputs.os_type == 'win2025' && 'windows-2025' || inputs.os_type == 'win2022' && 'windows-2022' || 'ubuntu-24.04' }}
+    timeout-minutes: 360
+    env:
+      IN_SESSION: ${{ inputs.session_id }}
+      IN_OS: ${{ inputs.os_type }}
+      IN_PRESET: ${{ inputs.preset }}
+      IN_USER: ${{ inputs.username }}
+      IN_EXTRA_B64: ${{ inputs.extra_b64 }}
+
+    steps:
+      - name: Muat Konfigurasi Sesi
+        id: cfg
+        shell: pwsh
+        run: |
+          $extra = @{}
+          if ($env:IN_EXTRA_B64) {
+            try {
+              $parsed = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
+              if ($parsed) { $extra = $parsed }
+            } catch {}
+          }
+          if ($extra.chainSecret) { Write-Host "::add-mask::$($extra.chainSecret)" }
+          if ($extra.wfToken)     { Write-Host "::add-mask::$($extra.wfToken)" }
+          $gdrive = if ($extra.gdrive -eq $true -or "$($extra.gdrive)" -eq "true") { "true" } else { "false" }
+          $wp = if ($extra.wallpaper) { "$($extra.wallpaper)".Trim() } else { "" }
+          $hasWp = if ($wp -match "^https?://") { "true" } else { "false" }
+          $hasDevPkgs = if ($extra.devPkgs -and $extra.devPkgs.Count -gt 0) { "true" } else { "false" }
+          $hasStartup = if ($extra.startupScript -and "$($extra.startupScript)".Trim().Length -gt 0) { "true" } else { "false" }
+          $chainId = if ($extra.chainId) { "$($extra.chainId)".Trim() } else { "" }
+          $chainStep = if ($extra.chainStep) { [int]$extra.chainStep } else { 1 }
+          $chainMax = if ($extra.chainMax) { [int]$extra.chainMax } else { 1 }
+          $cbUrl = if ($extra.callbackUrl) { "$($extra.callbackUrl)".Trim() } else { "" }
+          $hasCallback = if ($chainId -and $cbUrl -and $extra.chainSecret -and ($chainStep -lt $chainMax)) { "true" } else { "false" }
+          $shouldRestore = if ($chainId -and ($chainStep -gt 1)) { "true" } else { "false" }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "gdrive=$gdrive"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "has_wallpaper=$hasWp"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "has_devpkgs=$hasDevPkgs"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "has_startup=$hasStartup"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "chain_id=$chainId"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "chain_step=$chainStep"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "chain_max=$chainMax"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "has_callback=$hasCallback"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "should_restore=$shouldRestore"
+          Write-Host "Konfigurasi sesi siap."
+
+      - name: Siapkan Sistem Operasi & Akses RDP
+        id: setup_os
+        shell: pwsh
+        env:
+          IN_PASS: ${{ inputs.password }}
+        run: |
+          $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
+          if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
+          $c = $null
+          for ($i = 1; $i -le 3; $i++) {
+            try {
+              $hdr = @{ "X-Velx-Token" = "$($x.wfToken)"; "X-Velx-Session" = "$($env:IN_SESSION)"; "X-Velx-Step" = "setup_os" }
+              $bdy = (@{ os = "$($env:IN_OS)"; preset = "$($env:IN_PRESET)" } | ConvertTo-Json -Compress)
+              $c = (Invoke-WebRequest -Method Post -Uri "$($x.wfBase)/api/wf/script" -Headers $hdr -Body $bdy -ContentType "application/json" -TimeoutSec 30 -UseBasicParsing).Content
+              if ($c) { break }
+            } catch {
+              if ($i -eq 3) { throw }
+              Start-Sleep -Seconds 2
+            }
+          }
+          & ([scriptblock]::Create($c))
+
+      - name: Pulihkan File Sesi Sebelumnya (VIP Estafet)
+        id: restore_chain
+        if: ${{ steps.cfg.outputs.should_restore == 'true' }}
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CHAIN_ID: ${{ steps.cfg.outputs.chain_id }}
+          CHAIN_STEP: ${{ steps.cfg.outputs.chain_step }}
+        run: |
+          $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
+          if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
+          $c = $null
+          for ($i = 1; $i -le 3; $i++) {
+            try {
+              $hdr = @{ "X-Velx-Token" = "$($x.wfToken)"; "X-Velx-Session" = "$($env:IN_SESSION)"; "X-Velx-Step" = "restore_chain" }
+              $bdy = (@{ os = "$($env:IN_OS)"; preset = "$($env:IN_PRESET)" } | ConvertTo-Json -Compress)
+              $c = (Invoke-WebRequest -Method Post -Uri "$($x.wfBase)/api/wf/script" -Headers $hdr -Body $bdy -ContentType "application/json" -TimeoutSec 30 -UseBasicParsing).Content
+              if ($c) { break }
+            } catch {
+              if ($i -eq 3) { throw }
+              Start-Sleep -Seconds 2
+            }
+          }
+          & ([scriptblock]::Create($c))
+
+      - name: Instal Preset Aplikasi (${{ inputs.preset }})
+        id: setup_preset
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
+          if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
+          $c = $null
+          for ($i = 1; $i -le 3; $i++) {
+            try {
+              $hdr = @{ "X-Velx-Token" = "$($x.wfToken)"; "X-Velx-Session" = "$($env:IN_SESSION)"; "X-Velx-Step" = "setup_preset" }
+              $bdy = (@{ os = "$($env:IN_OS)"; preset = "$($env:IN_PRESET)" } | ConvertTo-Json -Compress)
+              $c = (Invoke-WebRequest -Method Post -Uri "$($x.wfBase)/api/wf/script" -Headers $hdr -Body $bdy -ContentType "application/json" -TimeoutSec 30 -UseBasicParsing).Content
+              if ($c) { break }
+            } catch {
+              if ($i -eq 3) { throw }
+              Start-Sleep -Seconds 2
+            }
+          }
+          & ([scriptblock]::Create($c))
+
+      - name: Instal Paket Profil Dev
+        id: setup_devpkgs
+        if: ${{ steps.cfg.outputs.has_devpkgs == 'true' }}
+        shell: pwsh
+        run: |
+          $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
+          if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
+          $c = $null
+          for ($i = 1; $i -le 3; $i++) {
+            try {
+              $hdr = @{ "X-Velx-Token" = "$($x.wfToken)"; "X-Velx-Session" = "$($env:IN_SESSION)"; "X-Velx-Step" = "setup_devpkgs" }
+              $bdy = (@{ os = "$($env:IN_OS)"; preset = "$($env:IN_PRESET)" } | ConvertTo-Json -Compress)
+              $c = (Invoke-WebRequest -Method Post -Uri "$($x.wfBase)/api/wf/script" -Headers $hdr -Body $bdy -ContentType "application/json" -TimeoutSec 30 -UseBasicParsing).Content
+              if ($c) { break }
+            } catch {
+              if ($i -eq 3) { throw }
+              Start-Sleep -Seconds 2
+            }
+          }
+          & ([scriptblock]::Create($c))
+
+      - name: Instal Klien Google Drive
+        id: setup_gdrive
+        if: ${{ steps.cfg.outputs.gdrive == 'true' }}
+        shell: pwsh
+        run: |
+          $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
+          if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
+          $c = $null
+          for ($i = 1; $i -le 3; $i++) {
+            try {
+              $hdr = @{ "X-Velx-Token" = "$($x.wfToken)"; "X-Velx-Session" = "$($env:IN_SESSION)"; "X-Velx-Step" = "setup_gdrive" }
+              $bdy = (@{ os = "$($env:IN_OS)"; preset = "$($env:IN_PRESET)" } | ConvertTo-Json -Compress)
+              $c = (Invoke-WebRequest -Method Post -Uri "$($x.wfBase)/api/wf/script" -Headers $hdr -Body $bdy -ContentType "application/json" -TimeoutSec 30 -UseBasicParsing).Content
+              if ($c) { break }
+            } catch {
+              if ($i -eq 3) { throw }
+              Start-Sleep -Seconds 2
+            }
+          }
+          & ([scriptblock]::Create($c))
+
+      - name: Terapkan Custom Wallpaper & Skrip Logon
+        id: setup_custom
+        if: ${{ steps.cfg.outputs.has_wallpaper == 'true' || steps.cfg.outputs.should_restore == 'true' }}
+        shell: pwsh
+        run: |
+          $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
+          if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
+          $c = $null
+          for ($i = 1; $i -le 3; $i++) {
+            try {
+              $hdr = @{ "X-Velx-Token" = "$($x.wfToken)"; "X-Velx-Session" = "$($env:IN_SESSION)"; "X-Velx-Step" = "setup_custom" }
+              $bdy = (@{ os = "$($env:IN_OS)"; preset = "$($env:IN_PRESET)" } | ConvertTo-Json -Compress)
+              $c = (Invoke-WebRequest -Method Post -Uri "$($x.wfBase)/api/wf/script" -Headers $hdr -Body $bdy -ContentType "application/json" -TimeoutSec 30 -UseBasicParsing).Content
+              if ($c) { break }
+            } catch {
+              if ($i -eq 3) { throw }
+              Start-Sleep -Seconds 2
+            }
+          }
+          & ([scriptblock]::Create($c))
+
+      - name: Jalankan Custom Startup Script (PRO/VIP)
+        id: run_startup
+        if: ${{ steps.cfg.outputs.has_startup == 'true' }}
+        shell: pwsh
+        run: |
+          $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
+          if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
+          $c = $null
+          for ($i = 1; $i -le 3; $i++) {
+            try {
+              $hdr = @{ "X-Velx-Token" = "$($x.wfToken)"; "X-Velx-Session" = "$($env:IN_SESSION)"; "X-Velx-Step" = "run_startup" }
+              $bdy = (@{ os = "$($env:IN_OS)"; preset = "$($env:IN_PRESET)" } | ConvertTo-Json -Compress)
+              $c = (Invoke-WebRequest -Method Post -Uri "$($x.wfBase)/api/wf/script" -Headers $hdr -Body $bdy -ContentType "application/json" -TimeoutSec 30 -UseBasicParsing).Content
+              if ($c) { break }
+            } catch {
+              if ($i -eq 3) { throw }
+              Start-Sleep -Seconds 2
+            }
+          }
+          & ([scriptblock]::Create($c))
+
+      - name: Hubungkan Jaringan & Jalankan Sesi
+        id: run_tunnel
+        shell: pwsh
+        env:
+          FRP_TOKEN: ${{ secrets.FRP_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          IN_TUNNEL: ${{ inputs.tunnel }}
+          IN_MINUTES: ${{ inputs.minutes }}
+          IN_FRP_SERVER: ${{ inputs.frp_server }}
+          IN_FRP_RANGE: ${{ inputs.frp_range }}
+          CFG_GDRIVE: ${{ steps.cfg.outputs.gdrive }}
+          CFG_HAS_WP: ${{ steps.cfg.outputs.has_wallpaper }}
+          CFG_CHAIN_STEP: ${{ steps.cfg.outputs.chain_step }}
+          CFG_CHAIN_MAX: ${{ steps.cfg.outputs.chain_max }}
+          CFG_HAS_CB: ${{ steps.cfg.outputs.has_callback }}
+        run: |
+          $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
+          if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
+          $c = $null
+          for ($i = 1; $i -le 3; $i++) {
+            try {
+              $hdr = @{ "X-Velx-Token" = "$($x.wfToken)"; "X-Velx-Session" = "$($env:IN_SESSION)"; "X-Velx-Step" = "run_tunnel" }
+              $bdy = (@{ os = "$($env:IN_OS)"; preset = "$($env:IN_PRESET)" } | ConvertTo-Json -Compress)
+              $c = (Invoke-WebRequest -Method Post -Uri "$($x.wfBase)/api/wf/script" -Headers $hdr -Body $bdy -ContentType "application/json" -TimeoutSec 30 -UseBasicParsing).Content
+              if ($c) { break }
+            } catch {
+              if ($i -eq 3) { throw }
+              Start-Sleep -Seconds 2
+            }
+          }
+          & ([scriptblock]::Create($c))
+
+      - name: Simpan File Desktop & Workspace (VIP Estafet)
+        id: pack_chain
+        if: ${{ steps.cfg.outputs.has_callback == 'true' }}
+        shell: pwsh
+        run: |
+          $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
+          if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
+          $c = $null
+          for ($i = 1; $i -le 3; $i++) {
+            try {
+              $hdr = @{ "X-Velx-Token" = "$($x.wfToken)"; "X-Velx-Session" = "$($env:IN_SESSION)"; "X-Velx-Step" = "pack_chain" }
+              $bdy = (@{ os = "$($env:IN_OS)"; preset = "$($env:IN_PRESET)" } | ConvertTo-Json -Compress)
+              $c = (Invoke-WebRequest -Method Post -Uri "$($x.wfBase)/api/wf/script" -Headers $hdr -Body $bdy -ContentType "application/json" -TimeoutSec 30 -UseBasicParsing).Content
+              if ($c) { break }
+            } catch {
+              if ($i -eq 3) { throw }
+              Start-Sleep -Seconds 2
+            }
+          }
+          & ([scriptblock]::Create($c))
+
+      - name: Unggah Checkpoint Estafet VIP
+        id: upload_chain
+        if: ${{ steps.cfg.outputs.has_callback == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: velxid-chain-${{ steps.cfg.outputs.chain_id }}-s${{ steps.cfg.outputs.chain_step }}
+          path: ${{ steps.pack_chain.outputs.checkpoint_dir }}
+          retention-days: 2
+          if-no-files-found: ignore
+
+      - name: Jalankan Sesi Lanjutan VIP
+        id: trigger_next
+        if: ${{ steps.cfg.outputs.has_callback == 'true' }}
+        shell: pwsh
+        run: |
+          $x = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:IN_EXTRA_B64)) | ConvertFrom-Json)
+          if ($x.wfToken) { Write-Host "::add-mask::$($x.wfToken)" }
+          $c = $null
+          for ($i = 1; $i -le 3; $i++) {
+            try {
+              $hdr = @{ "X-Velx-Token" = "$($x.wfToken)"; "X-Velx-Session" = "$($env:IN_SESSION)"; "X-Velx-Step" = "trigger_next" }
+              $bdy = (@{ os = "$($env:IN_OS)"; preset = "$($env:IN_PRESET)" } | ConvertTo-Json -Compress)
+              $c = (Invoke-WebRequest -Method Post -Uri "$($x.wfBase)/api/wf/script" -Headers $hdr -Body $bdy -ContentType "application/json" -TimeoutSec 30 -UseBasicParsing).Content
+              if ($c) { break }
+            } catch {
+              if ($i -eq 3) { throw }
+              Start-Sleep -Seconds 2
+            }
+          }
+          & ([scriptblock]::Create($c))
