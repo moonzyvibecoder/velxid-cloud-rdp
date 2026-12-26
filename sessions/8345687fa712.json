@@ -1,0 +1,17 @@
+{
+  "endpoint": "connect.velxportal.web.id:17506",
+  "session_id": "8345687fa712",
+  "tunnel": "frp",
+  "specs": {
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "chainStep": 1,
+    "disk": "78.3 GB kosong / 255.4 GB",
+    "preset": "coding",
+    "wallpaper": false,
+    "ram": "8 GB",
+    "chainMax": 1,
+    "os": "Windows Server 2022 Datacenter",
+    "gdrive": "false"
+  },
+  "run_id": "51911872451"
+}
