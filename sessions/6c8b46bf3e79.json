@@ -1,0 +1,17 @@
+{
+  "tunnel": "frp",
+  "specs": {
+    "os": "Windows Server 2022 Datacenter",
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "preset": "coding",
+    "chainMax": 1,
+    "disk": "76.4 GB kosong / 255.4 GB",
+    "chainStep": 1,
+    "ram": "8 GB",
+    "wallpaper": false,
+    "gdrive": "false"
+  },
+  "session_id": "6c8b46bf3e79",
+  "run_id": "52522371805",
+  "endpoint": "connect.velxportal.web.id:33225"
+}
