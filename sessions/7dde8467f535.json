@@ -1,0 +1,17 @@
+{
+  "tunnel": "frp",
+  "endpoint": "connect.velxportal.web.id:20362",
+  "session_id": "7dde8467f535",
+  "run_id": "52714786247",
+  "specs": {
+    "wallpaper": false,
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "ram": "16 GB",
+    "os": "Windows Server 2022 Datacenter",
+    "gdrive": "false",
+    "chainMax": 1,
+    "preset": "gaming",
+    "disk": "78.6 GB kosong / 255.4 GB",
+    "chainStep": 1
+  }
+}
